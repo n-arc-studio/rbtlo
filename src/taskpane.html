@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Intent Overlay</title>
+  <link rel="stylesheet" href="./taskpane.css" />
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+</head>
+<body>
+  <main class="layout">
+    <section class="card">
+      <h1>Intent Overlay</h1>
+      <p class="sub">メール本文を読み取り、相手の意図候補を表示します。</p>
+      <div class="actions">
+        <button id="analyzeBtn" type="button">本文を解析</button>
+      </div>
+      <p id="status" class="status">準備中...</p>
+    </section>
+
+    <section id="overlay" class="overlay hidden" aria-live="polite">
+      <header>
+        <h2>意図補完</h2>
+        <button id="closeBtn" type="button" class="ghost">閉じる</button>
+      </header>
+      <ol id="suggestions" class="suggestions"></ol>
+      <footer>
+        <p class="hint">候補は推定です。必要に応じて本文と突き合わせて確認してください。</p>
+      </footer>
+    </section>
+  </main>
+
+  <script type="module" src="./taskpane.js"></script>
+</body>
+</html>

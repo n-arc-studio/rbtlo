@@ -1,0 +1,14 @@
+{
+  "name": "outlook-intent-overlay-addin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Outlook add-in that reads email text and shows inferred intent hints in an overlay.",
+  "scripts": {
+    "start": "npx http-server ./src -p 3000 -c-1",
+    "start:https": "npx office-addin-dev-certs install && npx http-server ./src -S -C ~/.office-addin-dev-certs/localhost.crt -K ~/.office-addin-dev-certs/localhost.key -p 3000 -c-1"
+  },
+  "devDependencies": {
+    "http-server": "^14.1.1",
+    "office-addin-dev-certs": "^2.0.9"
+  }
+}
