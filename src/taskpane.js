@@ -1,8 +1,111 @@
+import { loadConfig, saveConfig, callLLM, fallbackRuleBased } from "./llm-provider.js";
+
+// DOM elements
 const statusEl = document.getElementById("status");
 const analyzeBtn = document.getElementById("analyzeBtn");
 const overlayEl = document.getElementById("overlay");
 const closeBtn = document.getElementById("closeBtn");
 const suggestionsEl = document.getElementById("suggestions");
+const loadingIndicator = document.getElementById("loadingIndicator");
+
+// Settings elements
+const settingsToggleBtn = document.getElementById("settingsToggleBtn");
+const settingsPanel = document.getElementById("settingsPanel");
+const providerSelect = document.getElementById("providerSelect");
+const azureFields = document.getElementById("azureFields");
+const openaiFields = document.getElementById("openaiFields");
+const azureEndpointInput = document.getElementById("azureEndpoint");
+const azureDeploymentInput = document.getElementById("azureDeployment");
+const azureApiVersionInput = document.getElementById("azureApiVersion");
+const openaiCompatibleUrlInput = document.getElementById("openaiCompatibleUrl");
+const modelSelect = document.getElementById("modelSelect");
+const modelCustomInput = document.getElementById("modelCustom");
+const apiKeyInput = document.getElementById("apiKeyInput");
+const saveConfigBtn = document.getElementById("saveConfigBtn");
+const resetConfigBtn = document.getElementById("resetConfigBtn");
+const providerBadge = document.getElementById("providerBadge");
+
+let currentConfig = loadConfig();
+
+// Initialize UI
+function initUI() {
+  // Load config into form fields
+  providerSelect.value = currentConfig.provider;
+  azureEndpointInput.value = currentConfig.azureEndpoint || "";
+  azureDeploymentInput.value = currentConfig.azureDeployment || "";
+  azureApiVersionInput.value = currentConfig.azureApiVersion || "";
+  openaiCompatibleUrlInput.value = currentConfig.openaiCompatibleUrl || "";
+  modelSelect.value = currentConfig.model || "llama3.2";
+  apiKeyInput.value = currentConfig.apiKey || "";
+
+  updateProviderFields();
+  updateProviderBadge();
+}
+
+function updateProviderFields() {
+  const isAzure = providerSelect.value === "azure-openai";
+  azureFields.classList.toggle("hidden", !isAzure);
+  openaiFields.classList.toggle("hidden", isAzure);
+}
+
+function updateProviderBadge() {
+  if (!currentConfig.apiKey && currentConfig.provider === "azure-openai") return;
+  if (providerSelect.value === "azure-openai") {
+    providerBadge.textContent = `🔗 Azure OpenAI: ${currentConfig.azureDeployment || "?"}`;
+  } else {
+    const model = modelCustomInput.classList.contains("hidden")
+      ? modelSelect.value
+      : modelCustomInput.value;
+    providerBadge.textContent = `🔗 OpenAI互換: ${model || "?"}`;
+  }
+  providerBadge.classList.remove("hidden");
+}
+
+// Event listeners
+settingsToggleBtn.addEventListener("click", () => {
+  settingsPanel.classList.toggle("hidden");
+});
+
+providerSelect.addEventListener("change", () => {
+  currentConfig.provider = providerSelect.value;
+  updateProviderFields();
+  updateProviderBadge();
+});
+
+modelSelect.addEventListener("change", () => {
+  if (modelSelect.value === "custom") {
+    modelCustomInput.classList.remove("hidden");
+    modelCustomInput.focus();
+  } else {
+    modelCustomInput.classList.add("hidden");
+  }
+});
+
+saveConfigBtn.addEventListener("click", () => {
+  currentConfig.provider = providerSelect.value;
+  currentConfig.azureEndpoint = azureEndpointInput.value.trim();
+  currentConfig.azureDeployment = azureDeploymentInput.value.trim();
+  currentConfig.azureApiVersion = azureApiVersionInput.value.trim() || "2024-10-21";
+  currentConfig.openaiCompatibleUrl = openaiCompatibleUrlInput.value.trim();
+  currentConfig.model = modelCustomInput.classList.contains("hidden")
+    ? modelSelect.value
+    : modelCustomInput.value.trim();
+  currentConfig.apiKey = apiKeyInput.value;
+
+  saveConfig(currentConfig);
+  updateProviderBadge();
+  setStatus("設定を保存しました。");
+});
+
+resetConfigBtn.addEventListener("click", () => {
+  localStorage.removeItem("intent-overlay-config");
+  currentConfig = loadConfig();
+  initUI();
+  updateProviderBadge();
+  setStatus("設定をリセットしました。");
+});
+
+closeBtn.addEventListener("click", () => overlayEl.classList.add("hidden"));
 
 Office.onReady((info) => {
   if (info.host !== Office.HostType.Outlook) {
@@ -11,9 +114,9 @@ Office.onReady((info) => {
     return;
   }
 
+  initUI();
   setStatus("準備完了。本文を解析できます。");
   analyzeBtn.addEventListener("click", analyzeCurrentMessage);
-  closeBtn.addEventListener("click", () => overlayEl.classList.add("hidden"));
 });
 
 function setStatus(message) {
@@ -38,59 +141,32 @@ function getBodyText() {
   });
 }
 
-function inferIntentCandidates(bodyText) {
-  const text = bodyText.trim();
-  if (!text) {
-    return ["本文が空のため、意図推定ができません。"];
-  }
-
-  const candidates = [];
-  const hasDeadline = /期限|至急|急ぎ|本日中|明日まで|いつまで/.test(text);
-  const hasDecision = /承認|判断|決裁|可否|方針/.test(text);
-  const hasSchedule = /日程|調整|会議|打ち合わせ|候補日/.test(text);
-  const hasActionRequest = /お願いします|ご対応|ご確認|ご連絡|ご返信/.test(text);
-  const hasProblem = /不具合|エラー|障害|問題|困って/.test(text);
-
-  if (hasDeadline) {
-    candidates.push("期限に間に合わせるため、優先度を上げた対応を求めている可能性があります。");
-  }
-  if (hasDecision) {
-    candidates.push("意思決定者としての判断または承認を期待している可能性があります。");
-  }
-  if (hasSchedule) {
-    candidates.push("具体的な日時を早めに確定したい意図がある可能性があります。");
-  }
-  if (hasActionRequest) {
-    candidates.push("次のアクションを明確化した返答を期待している可能性があります。");
-  }
-  if (hasProblem) {
-    candidates.push("課題の一次切り分けと、暫定対応の提示を求めている可能性があります。");
-  }
-
-  if (candidates.length === 0) {
-    candidates.push("背景説明が中心のため、まず相手のゴールと期待するアクションを確認すると良さそうです。");
-    candidates.push("返信では『理解した要点 + 次アクション + 期限』の3点を示すと認識ズレを防げます。");
-  }
-
-  const preview = text.slice(0, 140);
-  candidates.push(`本文要約（先頭抜粋）: ${preview}${text.length > 140 ? "..." : ""}`);
-
-  return candidates.slice(0, 5);
-}
-
 async function analyzeCurrentMessage() {
   analyzeBtn.disabled = true;
   setStatus("本文を取得して解析中...");
+  overlayEl.classList.remove("hidden");
+  loadingIndicator.classList.remove("hidden");
+  suggestionsEl.innerHTML = "";
 
   try {
     const bodyText = await getBodyText();
-    const suggestions = inferIntentCandidates(bodyText);
-    renderSuggestions(suggestions);
-    overlayEl.classList.remove("hidden");
-    setStatus("解析が完了しました。");
+
+    // Try LLM first, fallback to rule-based on error
+    let candidates;
+    try {
+      candidates = await callLLM(bodyText);
+      setStatus("LLM推論完了。");
+    } catch (llmError) {
+      console.warn("LLM failed, falling back to rule-based:", llmError.message);
+      setStatus(`LLMエラー（${llmError.message}）。ルールベースで代替します。`);
+      candidates = fallbackRuleBased(bodyText);
+    }
+
+    renderSuggestions(candidates);
   } catch (error) {
     setStatus(`エラー: ${error.message}`);
   } finally {
+    loadingIndicator.classList.add("hidden");
     analyzeBtn.disabled = false;
   }
 }
@@ -99,7 +175,9 @@ function renderSuggestions(items) {
   suggestionsEl.innerHTML = "";
   items.forEach((item) => {
     const li = document.createElement("li");
-    li.textContent = item;
+    // Add icon based on type
+    const prefix = item.type === "hint" ? "💡 " : "🎯 ";
+    li.textContent = `${prefix}${item.text}`;
     suggestionsEl.appendChild(li);
   });
 }
